@@ -1,8 +1,19 @@
-# Asynchronous FIFO
+# Asynchronous FIFO: CDC 설계, UVM 검증, FPGA 구현
 
 - 서로 다른 클럭의 쓰기·읽기 도메인 사이에서 데이터를 넘기는 비동기 FIFO 설계 및 검증 (SystemVerilog)
 - Gray 코드 포인터 + 2단 FF 동기화기로 CDC(Clock Domain Crossing) 처리
 - 랜덤 테스트·SVA·UVM 검증 후 Basys3 보드 구현
+
+## 진행 내용 요약
+
+| 단계 | 내용 | 결과 |
+|---|---|---|
+| RTL 설계 | Gray 포인터, 2단 동기화기, next 포인터 기반 full/empty | DEPTH 16, LUT 50 / LUTRAM 8 |
+| SV 테스트벤치 | 방향성 + 랜덤 테스트, SVA 5개 | 쓰기·읽기 1,000개 errors 0 |
+| UVM 테스트벤치 | 도메인별 agent 2개, scoreboard, covergroup 4개, SVA bind | 테스트 4개 × seed 5개 = 20 / 20 PASS |
+| 커버리지 | VCS + urg, 20회 병합 | Line·Cond·Branch·Assert·Covergroup 100%, Toggle 98.31% |
+| 버그 주입 | RTL 버그 3개를 넣고 회귀 재실행 | 3개 모두 검출 (1개는 SVA로만 검출) |
+| FPGA 구현 | Basys3, 50MHz / 37.5MHz 비동기 클럭, report_cdc | WNS 16.630ns (타이밍 충족), 보드 동작 중 순서 오류 LED 꺼짐 |
 
 - 언어: SystemVerilog
 - 툴: Vivado 2020.2 (xsim, 합성/구현), Synopsys VCS / Verdi (UVM 테스트벤치, 커버리지)
