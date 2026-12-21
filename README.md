@@ -3,7 +3,7 @@
 서로 다른 클럭으로 동작하는 쓰기 쪽과 읽기 쪽 사이에서 데이터를 안전하게 넘기는 비동기 FIFO를 SystemVerilog로 설계하고 검증한 프로젝트입니다. Gray 코드 포인터와 2단 플립플롭 동기화기로 CDC(Clock Domain Crossing)를 처리했고, 랜덤 테스트와 SVA로 검증한 뒤 Basys3 보드에 구현했습니다.
 
 - 언어: SystemVerilog
-- 툴: Vivado 2020.2 (xsim, 합성/구현)
+- 툴: Vivado 2020.2 (xsim, 합성/구현), Synopsys VCS / Verdi (UVM 테스트벤치, 커버리지)
 - 보드: Digilent Basys3 (xc7a35tcpg236-1)
 - 구조 참고: Clifford E. Cummings, "Simulation and Synthesis Techniques for Asynchronous FIFO Design", SNUG 2002
 
@@ -128,6 +128,92 @@ TEST FAILED
 
 full 무시 버그: wfull=1인데 wbin이 계속 증가하고, 테스트벤치 카운트(n_write)와 어긋나기 시작합니다.
 
+## UVM 테스트벤치
+
+위 테스트벤치와 별도로, 같은 DUT를 UVM 환경으로 다시 검증하고 코드·기능 커버리지를 측정했습니다.
+
+- 시뮬레이터: Synopsys VCS W-2024.09 (UVM 1.2), Verdi, urg
+- 파일: `tb/uvm/`, 실행: `sim/Makefile`, `sim/regress.py`
+
+### 구조
+
+| 구성 요소 | 내용 |
+|---|---|
+| wr_agent (wclk) | sequence → driver: negedge에서 winc/wdata 구동, wfull이면 받아들여질 때까지 요청 유지 → monitor: posedge에서 실제 쓰기만 전달 |
+| rd_agent (rclk) | driver: rinc 구동, rempty면 유지 → monitor: 실제 읽기 시 rdata 전달 |
+| scoreboard | 쓰기 순서대로 큐에 저장, 읽을 때 비교, 종료 시 큐에 남은 값 확인 |
+| SVA | 위 5개를 `bind`로 DUT에 연결, 실패 시 `uvm_error` |
+| covergroup | full/empty 진입·해제, full 중 쓰기 시도, empty 중 읽기 시도, 주소 16칸 × 바퀴(lap) cross(포인터 랩어라운드), 데이터 00/FF/그 외 |
+
+클럭 도메인마다 agent를 따로 두어, 쓰기와 읽기가 서로 다른 클럭에서 독립적으로 요청을 넣습니다. sequence의 rate는 매 클럭 요청할 확률(%)로, 위 테스트벤치의 쓰기·읽기 확률과 같은 의미입니다.
+
+### 테스트
+
+| 테스트 | 내용 |
+|---|---|
+| fifo_basic_test | 3개 쓰고 3개 읽기 |
+| fifo_full_test | 읽기를 2us 늦게 시작 → 가득 찬 상태에서 쓰기 시도 |
+| fifo_empty_test | 쓰기를 2us 늦게 시작 → 빈 상태에서 읽기 시도 |
+| fifo_random_test | 쓰기 80% / 읽기 40% 500개 + 쓰기 30% / 읽기 90% 500개 |
+
+### 회귀 결과 (테스트 4개 × seed 5개)
+
+![regress](docs/uvm_regress.png)
+
+- 20 / 20 PASS, mismatch 0, UVM_ERROR 0
+- fifo_random_test: 쓰기·읽기 1,000개 모두 일치, 가득 찬 상태 1,153클럭
+
+![log](docs/uvm_log.png)
+
+### 커버리지 (20회 병합)
+
+![coverage summary](docs/cov_summary.png)
+![coverage hierarchy](docs/cov_hierarchy.png)
+![covergroups](docs/cov_groups.png)
+
+| 항목 | DUT (async_fifo) |
+|---|---|
+| Line | 100% |
+| Condition | 100% |
+| Branch | 100% |
+| Toggle | 98.31% |
+| Assertion | 100% |
+| Covergroup 4개 | 100% |
+
+- 테스트 하나만으로는 기능 커버리지가 다 채워지지 않습니다. basic은 full 관련 항목이 0%, full 테스트는 empty 진입이 빠집니다. 테스트 4개를 합쳐 100%가 되도록 시나리오를 나눴습니다.
+- Toggle 미달 2비트: 포트 비트 1→0 중 `wrst_n`, `rrst_n`입니다. 시작할 때 리셋을 한 번 풀고 중간에 다시 걸지 않아서 생긴 것으로, 동작 중 리셋은 이번 검증 범위에서 제외했습니다.
+- 전체 점수의 Assertion 75%는 UVM 라이브러리(uvm_pkg) 내부 assertion이 포함된 값이고, DUT의 SVA는 100%입니다.
+
+![toggle](docs/cov_toggle.png)
+
+### 버그 주입 (UVM 회귀)
+
+위 버그 3개를 RTL에 하나씩 넣고 같은 회귀(20회)를 돌렸습니다.
+
+| 버그 | 결과 | 검출 |
+|---|---|---|
+| full 비교 오류 | 0 / 20 PASS | 리셋 직후부터 wfull=1로 쓰기가 막혀 모든 테스트가 진행되지 못하고 타임아웃 |
+| full 무시 | 10 / 20 PASS | full이 생기는 full·random 테스트 10회 모두 FAIL. full_test 기준 SVA `a_full_hold` 1건 → scoreboard 불일치 9건 → 포인터가 어긋나 진행이 멈추고 타임아웃. full이 생기지 않는 basic·empty는 PASS |
+| 리셋 시 empty=0 | 0 / 20 PASS | mismatch 0 (데이터는 모두 일치), SVA `a_empty_after_reset`만 검출 (테스트마다 UVM_ERROR 1건) |
+
+| full 비교 오류 | full 무시 | 리셋 시 empty=0 |
+|---|---|---|
+| ![bug1](docs/uvm_bug1.png) | ![bug2](docs/uvm_bug2.png) | ![bug3](docs/uvm_bug3.png) |
+
+- 세 번째 버그는 scoreboard만으로는 통과했고 SVA로만 잡혔습니다. 위 테스트벤치와 같은 결론입니다.
+- 두 번째 버그는 시나리오에 따라 검출 여부가 갈렸습니다. full 상태를 만드는 테스트를 따로 둔 이유입니다.
+
+### 실행 방법 (VCS)
+
+```
+cd sim
+make comp                              # 컴파일 (코드 커버리지 포함)
+make run TEST=fifo_full_test SEED=3    # 테스트 1개
+make regress                           # 테스트 4개 x seed 5개 + 결과 표
+make cov                               # urg 리포트 → urg_report/dashboard.html
+make comp DUMP=1; make run; make verdi # 파형 (fifo_uvm.fsdb)
+```
+
 ## FPGA 구현
 
 - Clocking Wizard(MMCM)로 100MHz에서 쓰기 50MHz, 읽기 37.5MHz 생성
@@ -182,6 +268,15 @@ rtl/
   fifo_top.sv      Basys3 top (Clocking Wizard, 보드 테스트 회로)
 tb/
   tb_async_fifo.sv 랜덤 테스트벤치 + SVA
+  uvm/
+    fifo_if.sv     인터페이스
+    fifo_sva.sv    SVA 5개 (bind)
+    fifo_pkg.sv    agent 2개, scoreboard, covergroup, env, test 4개
+    tb_top.sv      클럭, 리셋, DUT, run_test
+sim/
+  Makefile         VCS 컴파일·실행·회귀·커버리지
+  regress.py       테스트 x seed 회귀 결과 표
+  cm_hier.cfg      코드 커버리지 대상 (DUT)
 constrs/
   basys3_fifo.xdc
 docs/

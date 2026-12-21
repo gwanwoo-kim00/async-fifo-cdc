@@ -1,0 +1,11 @@
+simv
+simv.daidir/
+csrc/
+simv.vdb/
+urg_report/
+log/
+*.log
+*.key
+*.fsdb
+verdiLog/
+novas.*
