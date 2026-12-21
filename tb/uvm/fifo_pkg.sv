@@ -3,9 +3,6 @@ package fifo_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    // ------------------------------------------------------------
-    // transactions
-    // ------------------------------------------------------------
     class wr_item extends uvm_sequence_item;
         rand bit [7:0]    data;
         int unsigned      delay;
@@ -33,10 +30,6 @@ package fifo_pkg;
     typedef uvm_sequencer #(wr_item) wr_sequencer;
     typedef uvm_sequencer #(rd_item) rd_sequencer;
 
-    // ------------------------------------------------------------
-    // sequences
-    // rate: 매 클럭 요청할 확률(%). delay = 요청 전 쉬는 클럭 수
-    // ------------------------------------------------------------
     class wr_seq extends uvm_sequence #(wr_item);
         `uvm_object_utils(wr_seq)
         int unsigned n    = 100;
@@ -74,9 +67,6 @@ package fifo_pkg;
         endtask
     endclass
 
-    // ------------------------------------------------------------
-    // drivers: negedge에서 구동, 받아들여질 때까지(full/empty가 아닐 때까지) 요청 유지
-    // ------------------------------------------------------------
     class wr_driver extends uvm_driver #(wr_item);
         `uvm_component_utils(wr_driver)
         virtual fifo_if vif;
@@ -145,9 +135,6 @@ package fifo_pkg;
         endtask
     endclass
 
-    // ------------------------------------------------------------
-    // monitors + functional coverage
-    // ------------------------------------------------------------
     class wr_monitor extends uvm_monitor;
         `uvm_component_utils(wr_monitor)
         virtual fifo_if vif;
@@ -283,9 +270,6 @@ package fifo_pkg;
         endfunction
     endclass
 
-    // ------------------------------------------------------------
-    // agents
-    // ------------------------------------------------------------
     class wr_agent extends uvm_agent;
         `uvm_component_utils(wr_agent)
         wr_sequencer sqr;
@@ -324,9 +308,6 @@ package fifo_pkg;
         endfunction
     endclass
 
-    // ------------------------------------------------------------
-    // scoreboard: 쓴 순서대로 읽히는지 비교
-    // ------------------------------------------------------------
     `uvm_analysis_imp_decl(_wr)
     `uvm_analysis_imp_decl(_rd)
 
@@ -372,9 +353,6 @@ package fifo_pkg;
         endfunction
     endclass
 
-    // ------------------------------------------------------------
-    // env
-    // ------------------------------------------------------------
     class fifo_env extends uvm_env;
         `uvm_component_utils(fifo_env)
         wr_agent        wr_agt;
@@ -395,9 +373,6 @@ package fifo_pkg;
         endfunction
     endclass
 
-    // ------------------------------------------------------------
-    // tests
-    // ------------------------------------------------------------
     class fifo_base_test extends uvm_test;
         `uvm_component_utils(fifo_base_test)
         fifo_env env;
@@ -409,7 +384,6 @@ package fifo_pkg;
             env = fifo_env::type_id::create("env", this);
         endfunction
 
-        // 쓰기 n개와 읽기 n개를 동시에 실행
         task run_pair(int unsigned n, int unsigned w_rate, int unsigned r_rate, time rd_start = 0);
             wr_seq ws;
             rd_seq rs;
@@ -445,7 +419,6 @@ package fifo_pkg;
         endfunction
     endclass
 
-    // 3개 쓰고 3개 읽기
     class fifo_basic_test extends fifo_base_test;
         `uvm_component_utils(fifo_basic_test)
         function new(string name, uvm_component parent);
@@ -456,7 +429,6 @@ package fifo_pkg;
         endtask
     endclass
 
-    // 읽기를 늦게 시작해서 가득 찬 상태에서 쓰기 시도
     class fifo_full_test extends fifo_base_test;
         `uvm_component_utils(fifo_full_test)
         function new(string name, uvm_component parent);
@@ -467,7 +439,6 @@ package fifo_pkg;
         endtask
     endclass
 
-    // 쓰기를 늦게 시작해서 빈 상태에서 읽기 시도
     class fifo_empty_test extends fifo_base_test;
         `uvm_component_utils(fifo_empty_test)
         function new(string name, uvm_component parent);
@@ -490,7 +461,6 @@ package fifo_pkg;
         endtask
     endclass
 
-    // 기존 tb와 같은 두 구간: 주로 가득 찬 상태 / 주로 빈 상태
     class fifo_random_test extends fifo_base_test;
         `uvm_component_utils(fifo_random_test)
         function new(string name, uvm_component parent);

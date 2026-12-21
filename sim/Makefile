@@ -1,10 +1,3 @@
-# 사용법 (sim 폴더에서)
-#   make comp                         컴파일
-#   make run TEST=fifo_full_test SEED=3
-#   make regress                      테스트 4개 x seed 5개 + 요약 (python3 regress.py)
-#   make cov                          커버리지 리포트 (urg_report/dashboard.html)
-#   make verdi                        파형 보기 (make comp DUMP=1 후 run)
-
 TEST ?= fifo_random_test
 SEED ?= 1
 DUMP ?= 0

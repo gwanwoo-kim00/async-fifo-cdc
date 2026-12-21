@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""테스트 x seed 회귀 실행 후 결과 표 출력. sim 폴더에서 실행 (먼저 make comp)."""
 import os
 import re
 import subprocess
