@@ -130,7 +130,7 @@ full 무시 버그: wfull=1인데 wbin이 계속 증가하고, 테스트벤치 �
 
 ## UVM 테스트벤치
 
-위 테스트벤치와 별도로, 같은 DUT를 UVM 환경으로 다시 검증하고 코드·기능 커버리지를 측정했습니다.
+같은 DUT를 UVM 환경으로 재검증, 코드·기능 커버리지 측정
 
 - 시뮬레이터: Synopsys VCS W-2024.09 (UVM 1.2), Verdi, urg
 - 파일: `tb/uvm/`, 실행: `sim/Makefile`, `sim/regress.py`
@@ -145,7 +145,8 @@ full 무시 버그: wfull=1인데 wbin이 계속 증가하고, 테스트벤치 �
 | SVA | 위 5개를 `bind`로 DUT에 연결, 실패 시 `uvm_error` |
 | covergroup | full/empty 진입·해제, full 중 쓰기 시도, empty 중 읽기 시도, 주소 16칸 × 바퀴(lap) cross(포인터 랩어라운드), 데이터 00/FF/그 외 |
 
-클럭 도메인마다 agent를 따로 두어, 쓰기와 읽기가 서로 다른 클럭에서 독립적으로 요청을 넣습니다. sequence의 rate는 매 클럭 요청할 확률(%)로, 위 테스트벤치의 쓰기·읽기 확률과 같은 의미입니다.
+- 클럭 도메인별 agent 분리 → 쓰기·읽기가 각자 클럭에서 독립적으로 요청
+- sequence rate: 매 클럭 요청 확률(%), 기존 테스트벤치의 쓰기·읽기 확률과 같은 의미
 
 ### 테스트
 
@@ -180,15 +181,15 @@ full 무시 버그: wfull=1인데 wbin이 계속 증가하고, 테스트벤치 �
 | Assertion | 100% |
 | Covergroup 4개 | 100% |
 
-- 테스트 하나만으로는 기능 커버리지가 다 채워지지 않습니다. basic은 full 관련 항목이 0%, full 테스트는 empty 진입이 빠집니다. 테스트 4개를 합쳐 100%가 되도록 시나리오를 나눴습니다.
-- Toggle 미달 2비트: 포트 비트 1→0 중 `wrst_n`, `rrst_n`입니다. 시작할 때 리셋을 한 번 풀고 중간에 다시 걸지 않아서 생긴 것으로, 동작 중 리셋은 이번 검증 범위에서 제외했습니다.
-- 전체 점수의 Assertion 75%는 UVM 라이브러리(uvm_pkg) 내부 assertion이 포함된 값이고, DUT의 SVA는 100%입니다.
+- 테스트 1개로는 기능 커버리지 미달 (basic: full 항목 0%, full 테스트: empty 진입 누락) → 테스트 4개 병합 시 100%
+- Toggle 미달 2비트: `wrst_n`, `rrst_n`의 1→0 (시작 시 리셋 해제 후 재인가 없음, 동작 중 리셋은 검증 범위 제외)
+- 전체 Assertion 75%: UVM 라이브러리(uvm_pkg) 내부 assertion 포함 값, DUT SVA는 100%
 
 ![toggle](docs/cov_toggle.png)
 
 ### 버그 주입 (UVM 회귀)
 
-위 버그 3개를 RTL에 하나씩 넣고 같은 회귀(20회)를 돌렸습니다.
+기존 버그 3개를 RTL에 하나씩 넣고 같은 회귀(20회) 실행
 
 | 버그 | 결과 | 검출 |
 |---|---|---|
@@ -200,8 +201,8 @@ full 무시 버그: wfull=1인데 wbin이 계속 증가하고, 테스트벤치 �
 |---|---|---|
 | ![bug1](docs/uvm_bug1.png) | ![bug2](docs/uvm_bug2.png) | ![bug3](docs/uvm_bug3.png) |
 
-- 세 번째 버그는 scoreboard만으로는 통과했고 SVA로만 잡혔습니다. 위 테스트벤치와 같은 결론입니다.
-- 두 번째 버그는 시나리오에 따라 검출 여부가 갈렸습니다. full 상태를 만드는 테스트를 따로 둔 이유입니다.
+- 리셋 시 empty=0: scoreboard로는 통과, SVA로만 검출 (기존 테스트벤치와 같은 결론)
+- full 무시: 시나리오에 따라 검출 여부가 갈림 → full 상태를 만드는 테스트를 별도로 둔 이유
 
 ### 실행 방법 (VCS)
 
