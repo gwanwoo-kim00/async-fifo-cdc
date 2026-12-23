@@ -4,18 +4,35 @@
 - Gray 코드 포인터 + 2단 FF 동기화기로 CDC(Clock Domain Crossing) 처리
 - 랜덤 테스트·SVA·UVM 검증 후 Basys3 보드 구현
 
+## 선택 이유와 목표
+
+**선택 이유**
+
+- 클럭이 여러 개인 칩에서 데이터를 안전하게 넘기는 데 꼭 필요한 기본기
+- 시뮬레이션만으로는 잡을 수 없는 CDC 문제를 직접 다뤄 보기 위함
+
+**목표와 결과**
+
+| 목표 | 결과 |
+|---|---|
+| 서로 다른 클럭 사이에서 데이터 손실·순서 오류 없이 전달 | 랜덤 1,000개 쓰기·읽기 errors 0, UVM 회귀 20 / 20 PASS |
+| 테스트가 실제로 버그를 잡는지 확인 | 주입한 버그 3 / 3 검출 |
+| 시뮬레이션으로 볼 수 없는 CDC 구조 확인 | report_cdc에서 2단 동기화기 인식 확인, 남은 경고의 원인 정리 |
+| 실제 보드에서 동작 확인 | Basys3에서 50MHz / 37.5MHz로 동작, 순서 오류 LED 꺼짐 |
+
 ## 진행 내용 요약
 
 | 단계 | 내용 | 결과 |
 |---|---|---|
 | RTL 설계 | Gray 포인터, 2단 동기화기, next 포인터 기반 full/empty | DEPTH 16, LUT 50 / LUTRAM 8 |
-| SV 테스트벤치 | 방향성 + 랜덤 테스트, SVA 5개 | 쓰기·읽기 1,000개 errors 0 |
+| SV 테스트벤치 | 기본 테스트(`tb_basic.sv`), 랜덤 테스트 + SVA 5개(`tb_async_fifo.sv`) | 기본 PASS, 랜덤 쓰기·읽기 1,000개 errors 0 |
 | UVM 테스트벤치 | 도메인별 agent 2개, scoreboard, covergroup 4개, SVA bind | 테스트 4개 × seed 5개 = 20 / 20 PASS |
 | 커버리지 | VCS + urg, 20회 병합 | Line·Cond·Branch·Assert·Covergroup 100%, Toggle 98.31% |
 | 버그 주입 | RTL 버그 3개를 넣고 회귀 재실행 | 3개 모두 검출 (1개는 SVA로만 검출) |
 | FPGA 구현 | Basys3, 50MHz / 37.5MHz 비동기 클럭, report_cdc | WNS 16.630ns (타이밍 충족), 보드 동작 중 순서 오류 LED 꺼짐 |
 
 - 언어: SystemVerilog
+- 역할: RTL 설계, 시뮬레이션·회귀 실행, 결과 분석, 보드 구현 (테스트벤치 코드는 AI 활용, 아래 개발 방식 참고)
 - 툴: Vivado 2020.2 (xsim, 합성/구현), Synopsys VCS / Verdi (UVM 테스트벤치, 커버리지)
 - 보드: Digilent Basys3 (xc7a35tcpg236-1)
 - 구조 참고: Clifford E. Cummings, "Simulation and Synthesis Techniques for Asynchronous FIFO Design", SNUG 2002
@@ -37,12 +54,16 @@
 
 ## 구조
 
-![RTL schematic](docs/rtl_schematic.png)
+![block diagram](docs/block_diagram.png)
 
 - 쓰기 쪽: 다음 포인터 계산(binary +1, Gray 변환) → 포인터 레지스터(wbin, wptr) → full 판단
 - 읽기 쪽: 같은 구조로 rbin, rptr → empty 판단
 - 동기화기: 상대 도메인의 Gray 포인터를 자기 클럭으로 2단 FF를 거쳐 받음 (rptr → wq1_rptr → wq2_rptr, wptr → rq1_wptr → rq2_wptr)
 - 메모리: 16 x 8bit, 쓰기 클럭으로 쓰고 읽기 주소로 바로 출력. 리셋을 넣지 않아 LUT RAM(RAM32M)으로 합성됨
+
+Vivado RTL 회로도
+
+![RTL schematic](docs/rtl_schematic.png)
 
 ## 동작 원리
 
@@ -86,6 +107,9 @@ wfull  <= (wgraynext == {~wq2_rptr[PTR_WIDTH-1:PTR_WIDTH-2], wq2_rptr[PTR_WIDTH-
 
 ### 테스트벤치 구성
 
+- `tb_basic.sv`: 리셋, 3개 쓰고 읽기, 16개 채우기, full에서 쓰기 시도, 다 비우기를 순서대로 확인
+- `tb_async_fifo.sv`: 아래 구성의 랜덤 테스트
+
 - 클럭: 쓰기 10ns, 읽기 14ns
 - 드라이버: negedge에서 winc / rinc를 확률에 따라 랜덤으로 인가
 - 모니터 + 스코어보드: posedge에서 실제로 쓰기가 받아들여지면 큐에 넣고, 읽기가 되면 큐에서 꺼내 rdata와 비교
@@ -98,7 +122,7 @@ wfull  <= (wgraynext == {~wq2_rptr[PTR_WIDTH-1:PTR_WIDTH-2], wq2_rptr[PTR_WIDTH-
 |---|---|---|
 | 리셋 | 리셋 후 empty=1, full=0 | PASS |
 | 기본 동작 | 3개 쓰고 3개 읽기 | 11, 22, 33 순서대로 읽힘 |
-| 가득 채우기 | 16개 쓴 뒤 full 확인, full 상태에서 쓰기 시도 | full=1, 포인터 유지, PASS |
+| 가득 채우기 | 16개 쓴 뒤 full 확인, full 상태에서 쓰기 시도 | full=1 유지, 저장된 16개 값 그대로, PASS |
 | 다 비우기 | 16개를 순서대로 읽은 뒤 empty 확인 | PASS |
 | 랜덤 1구간 | 쓰기 80%, 읽기 40% (주로 가득 찬 상태) | 아래 |
 | 랜덤 2구간 | 쓰기 30%, 읽기 90% (주로 빈 상태) | 아래 |
@@ -152,6 +176,9 @@ TEST FAILED
 ```
 
 - 세 번째 버그: 데이터 불일치 0건 → 스코어보드만으로는 통과, SVA로만 검출
+- 첫 번째 버그는 두 포인터가 같을 때를 full로 판단하는 오류이며, 리셋 해제 후 첫 쓰기 시점에 따라 증상이 다름
+  - 첫 클럭에 바로 쓰기(이 테스트벤치): 포인터가 달라져 full이 뜨지 않고, 16개를 넘겨 써서 덮어쓰기 발생 → 데이터 불일치
+  - 한 클럭 이상 쉬고 쓰기(아래 UVM 회귀): 0 == 0으로 full이 되어 쓰기가 계속 막힘 → 타임아웃
 
 ![bug full ignored](docs/wave_bug_full_ignored.png)
 
@@ -293,6 +320,40 @@ make comp DUMP=1; make run; make verdi # 파형 (fifo_uvm.fsdb)
 
 동작 영상: [docs/board_demo.mp4](docs/board_demo.mp4)
 
+## 트러블슈팅
+
+### 1. `create_clock` 중복으로 Critical Warning 발생
+
+- 현상: 구현 단계에서 Critical Warning (Constraints 18-1055, 18-1056)
+- 원인: XDC에 100MHz 입력 클럭을 `create_clock`으로 정의했는데, Clocking Wizard IP도 같은 입력 클럭을 이미 정의
+- 해결: XDC의 `create_clock`을 지우고 합성부터 다시 실행
+- 결과: 경고 사라짐, WNS 16.630ns로 타이밍 충족
+
+### 2. report_cdc의 CDC-1 Critical
+
+- 현상: 포인터를 2단으로 동기화했는데도 CDC-1(Critical) 표시
+- 원인: 포인터가 아니라 메모리에서 읽기 쪽 레지스터로 가는 데이터 경로. 데이터에는 동기화기가 없음
+- 판단: 쓰기가 끝난 뒤 넘어온 포인터를 보고 읽으므로, 읽는 시점에 데이터는 이미 고정된 상태. 수정하지 않고 의도된 경로로 정리
+- 확인: 포인터 경로는 ASYNC_REG 2단 동기화기(Depth 2)로 인식됨
+
+## 인사이트
+
+- 데이터가 모두 맞아도 버그는 남을 수 있음. 리셋 값 버그는 스코어보드를 통과했고 SVA로만 검출
+- 테스트가 그 상황을 만들지 않으면 버그도 보이지 않음. full 무시 버그는 full이 생기는 테스트에서만 검출
+- 같은 버그도 자극 시점에 따라 증상이 다름. 증상보다 원인이 되는 조건을 찾아야 함
+- 도구마다 잡는 문제가 다름. 기능은 시뮬레이션, CDC 구조는 report_cdc, 타이밍은 STA로 확인
+
+## 개발 방식 (AI 활용)
+
+| 영역 | AI | 직접 작성 · 수행 |
+|---|---|---|
+| FIFO RTL (`async_fifo.sv`) | 힌트, 리뷰 | 설계, 코드 작성 |
+| 리셋 동기화, 보드 top, XDC | 코드 작성 | Vivado 합성·구현, 경고 해결, 보드 동작 확인 |
+| 기본·랜덤 테스트벤치, SVA | 코드 작성 | 시뮬레이션, 파형 분석, 버그 주입 |
+| UVM 테스트벤치, 회귀 스크립트 | 코드 작성 | VCS 회귀 실행, 커버리지·버그 주입 결과 분석 |
+
+- AI 결과물 확인 방법: 버그 3개를 주입해 테스트벤치가 실제로 검출하는지 확인, 커버리지로 빠진 상황 확인
+
 ## 파일 구성
 
 ```
@@ -301,6 +362,7 @@ rtl/
   reset_sync.sv    리셋 동기화
   fifo_top.sv      Basys3 top (Clocking Wizard, 보드 테스트 회로)
 tb/
+  tb_basic.sv      기본 테스트벤치 (리셋, 순서, full, empty)
   tb_async_fifo.sv 랜덤 테스트벤치 + SVA
   uvm/
     fifo_if.sv     인터페이스
