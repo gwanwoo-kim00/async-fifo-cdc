@@ -32,7 +32,7 @@
 | FPGA 구현 | Basys3, 50MHz / 37.5MHz 비동기 클럭, report_cdc | WNS 16.630ns (타이밍 충족), 보드 동작 중 순서 오류 LED 꺼짐 |
 
 - 언어: SystemVerilog
-- 역할: RTL 설계, 시뮬레이션·회귀 실행, 결과 분석, 보드 구현 (테스트벤치 코드는 AI 활용, 아래 개발 방식 참고)
+- 역할: RTL 설계, 시뮬레이션·회귀 실행, 결과 분석, 보드 구현
 - 툴: Vivado 2020.2 (xsim, 합성/구현), Synopsys VCS / Verdi (UVM 테스트벤치, 커버리지)
 - 보드: Digilent Basys3 (xc7a35tcpg236-1)
 - 구조 참고: Clifford E. Cummings, "Simulation and Synthesis Techniques for Asynchronous FIFO Design", SNUG 2002
@@ -342,17 +342,6 @@ make comp DUMP=1; make run; make verdi # 파형 (fifo_uvm.fsdb)
 - 테스트가 그 상황을 만들지 않으면 버그도 보이지 않음. full 무시 버그는 full이 생기는 테스트에서만 검출
 - 같은 버그도 자극 시점에 따라 증상이 다름. 증상보다 원인이 되는 조건을 찾아야 함
 - 도구마다 잡는 문제가 다름. 기능은 시뮬레이션, CDC 구조는 report_cdc, 타이밍은 STA로 확인
-
-## 개발 방식 (AI 활용)
-
-| 영역 | AI | 직접 작성 · 수행 |
-|---|---|---|
-| FIFO RTL (`async_fifo.sv`) | 힌트, 리뷰 | 설계, 코드 작성 |
-| 리셋 동기화, 보드 top, XDC | 코드 작성 | Vivado 합성·구현, 경고 해결, 보드 동작 확인 |
-| 기본·랜덤 테스트벤치, SVA | 코드 작성 | 시뮬레이션, 파형 분석, 버그 주입 |
-| UVM 테스트벤치, 회귀 스크립트 | 코드 작성 | VCS 회귀 실행, 커버리지·버그 주입 결과 분석 |
-
-- AI 결과물 확인 방법: 버그 3개를 주입해 테스트벤치가 실제로 검출하는지 확인, 커버리지로 빠진 상황 확인
 
 ## 파일 구성
 
